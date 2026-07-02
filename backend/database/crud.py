@@ -1,17 +1,18 @@
 """
 CRUD helpers — thin wrappers around SQLAlchemy queries.
 
-All password hashing lives here (via passlib/bcrypt) so the
+All password hashing lives here (via bcrypt directly) so the
 routes stay thin and never touch raw passwords.
+
+Note: we use the `bcrypt` package directly instead of passlib because
+passlib 1.7.4 is incompatible with bcrypt >= 4.0 (removed __about__).
 """
 from typing import List, Optional
 from sqlalchemy.orm import Session
-from passlib.context import CryptContext
+import bcrypt as _bcrypt
 
 from models.user import User
 from models.conversation import Conversation
-
-_pwd_ctx = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 
 # ── Users ─────────────────────────────────────────────────────────────────────
@@ -25,7 +26,7 @@ def get_user_by_id(db: Session, user_id: int) -> Optional[User]:
 
 
 def create_user(db: Session, email: str, password: str, full_name: str | None = None) -> User:
-    hashed = _pwd_ctx.hash(password)
+    hashed = _bcrypt.hashpw(password.encode(), _bcrypt.gensalt()).decode()
     user = User(email=email, hashed_password=hashed, full_name=full_name)
     db.add(user)
     db.commit()
@@ -34,7 +35,7 @@ def create_user(db: Session, email: str, password: str, full_name: str | None = 
 
 
 def verify_password(plain: str, hashed: str) -> bool:
-    return _pwd_ctx.verify(plain, hashed)
+    return _bcrypt.checkpw(plain.encode(), hashed.encode())
 
 
 # ── Conversations ──────────────────────────────────────────────────────────────
