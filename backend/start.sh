@@ -5,8 +5,13 @@
 set -e
 cd "$(dirname "$0")"
 
+# Load environment variables from .env file in parent directory
+if [ -f "../.env" ]; then
+    export $(cat ../.env | grep -v '^#' | xargs)
+fi
+
 echo "==> Ingesting knowledge base into ChromaDB (skipped if already done)..."
-python -c "
+~/.local/bin/uv run python -c "
 import sys
 sys.path.insert(0, '.')
 try:
@@ -18,4 +23,4 @@ except Exception as e:
 
 PORT="${PORT:-8000}"
 echo "==> Starting FastAPI server on port $PORT..."
-exec uvicorn main:app --host 0.0.0.0 --port "$PORT"
+exec ~/.local/bin/uv run uvicorn main:app --host 0.0.0.0 --port "$PORT"
