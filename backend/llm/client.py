@@ -1,47 +1,60 @@
 """
-OpenAI client wrapper.
+LLM client — supports Groq (free) or OpenAI.
 
-Reads OPENAI_API_KEY from the environment — never hardcode API keys.
-Returns a singleton OpenAI client so we avoid re-creating it per request.
+Priority:
+  1. GROQ_API_KEY  → uses Groq's OpenAI-compatible endpoint (free tier)
+  2. OPENAI_API_KEY → uses OpenAI directly (paid)
+
+Groq free tier: https://console.groq.com — no credit card required.
 """
 import os
 from openai import OpenAI
 
 _client: OpenAI | None = None
+_model: str = "llama-3.3-70b-versatile"
 
 
 def get_client() -> OpenAI:
-    """Return (or create) the singleton OpenAI client."""
-    global _client
+    """Return (or create) the singleton LLM client."""
+    global _client, _model
     if _client is None:
-        api_key = os.environ.get("OPENAI_API_KEY")
-        if not api_key:
-            raise RuntimeError(
-                "OPENAI_API_KEY is not set. Add it to Replit Secrets."
+        groq_key = os.environ.get("GROQ_API_KEY")
+        openai_key = os.environ.get("OPENAI_API_KEY")
+
+        if groq_key:
+            _client = OpenAI(
+                api_key=groq_key,
+                base_url="https://api.groq.com/openai/v1",
             )
-        _client = OpenAI(api_key=api_key)
+            _model = "llama-3.3-70b-versatile"
+            print("[llm] Using Groq (llama-3.3-70b-versatile) — free tier.")
+        elif openai_key:
+            _client = OpenAI(api_key=openai_key)
+            _model = "gpt-4o-mini"
+            print("[llm] Using OpenAI (gpt-4o-mini).")
+        else:
+            raise RuntimeError(
+                "No LLM key found. Set GROQ_API_KEY (free) or OPENAI_API_KEY in Replit Secrets."
+            )
     return _client
 
 
 def chat_completion(
     messages: list[dict],
-    model: str = "gpt-4o-mini",
+    model: str | None = None,
     temperature: float = 0.7,
 ) -> str:
     """
-    Call OpenAI chat completions and return the assistant's reply.
+    Call the LLM and return the assistant's reply as a plain string.
 
     Args:
-        messages: List of {role, content} dicts (system / user / assistant).
-        model: OpenAI model identifier.
+        messages:    List of {role, content} dicts.
+        model:       Override the default model (optional).
         temperature: Sampling temperature (0 = deterministic).
-
-    Returns:
-        Assistant reply as a plain string.
     """
     client = get_client()
     resp = client.chat.completions.create(
-        model=model,
+        model=model or _model,
         messages=messages,
         temperature=temperature,
     )
