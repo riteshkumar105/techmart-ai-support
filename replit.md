@@ -1,45 +1,97 @@
-# [Project name]
+# TechMart AI Customer Support
 
-_Replace the heading above with the project's name, and this line with one sentence describing what this app does for users._
+A full-stack multi-agent AI customer support portal for TechMart Electronics. Customers log in and chat with an AI system that detects intent and routes queries to one of five specialized agents (Billing, Technical, Product, Complaint, FAQ), each using Retrieval-Augmented Generation (RAG) from a company knowledge base.
 
 ## Run & Operate
 
-- `pnpm --filter @workspace/api-server run dev` — run the API server (port 5000)
-- `pnpm run typecheck` — full typecheck across all packages
-- `pnpm run build` — typecheck + build all packages
-- `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
-- `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
-- Required env: `DATABASE_URL` — Postgres connection string
+- **Frontend:** `pnpm --filter @workspace/support-app run dev` (port auto-assigned, proxied at `/`)
+- **Backend:** `bash backend/start.sh` (port 8000, proxied at `/api`)
+- **Re-ingest knowledge base:** `cd backend && python -m rag.ingest --force`
+- **Required secrets:** `OPENAI_API_KEY` (set in Replit Secrets), `SESSION_SECRET` (auto-set)
 
 ## Stack
 
-- pnpm workspaces, Node.js 24, TypeScript 5.9
-- API: Express 5
-- DB: PostgreSQL + Drizzle ORM
-- Validation: Zod (`zod/v4`), `drizzle-zod`
-- API codegen: Orval (from OpenAPI spec)
-- Build: esbuild (CJS bundle)
+- **Frontend:** React 18 + Vite + Tailwind CSS + wouter routing + framer-motion
+- **Backend:** Python FastAPI + Uvicorn
+- **Auth:** JWT via python-jose, bcrypt via passlib (email/password)
+- **Database:** SQLite via SQLAlchemy (users + conversation history)
+- **LLM:** OpenAI GPT-4o-mini (configurable in `backend/llm/client.py`)
+- **Embeddings:** all-MiniLM-L6-v2 via ChromaDB's DefaultEmbeddingFunction (onnxruntime)
+- **Vector DB:** ChromaDB (persistent, stored in `backend/vectorstore/chroma_db/`)
 
 ## Where things live
 
-_Populate as you build — short repo map plus pointers to the source-of-truth file for DB schema, API contracts, theme files, etc._
+```
+backend/
+├── main.py                    FastAPI app entry point
+├── start.sh                   Startup script (ingest + uvicorn)
+├── requirements.txt           Python dependencies
+├── api/                       Route handlers (auth, chat, history, deps)
+├── agents/                    Intent detector + router + 5 specialized agents
+├── llm/                       OpenAI client wrapper + system prompts (tune here)
+├── rag/                       Loader, chunker, retriever, ingest pipeline
+├── embeddings/                ChromaDB DefaultEmbeddingFunction wrapper
+├── models/                    SQLAlchemy models (User, Conversation) + Pydantic schemas
+├── database/                  DB engine, session factory, CRUD helpers
+├── vectorstore/chroma_db/     Persistent ChromaDB data
+└── data/support.db            SQLite database
+
+artifacts/support-app/src/
+├── pages/Login.tsx            Login + register page (JWT stored in localStorage)
+├── pages/Chat.tsx             Main protected chat interface
+├── components/MessageBubble.tsx  Message rendering + agent badges + RAG sources
+├── components/AgentBadge.tsx  Colored pill per agent type
+├── components/TypingIndicator.tsx Animated dots while awaiting response
+├── hooks/useChat.ts           State management: messages, sendMessage, loadHistory
+└── services/api.ts            All fetch calls + token helpers (getToken, setAuth, clearAuth)
+
+knowledge_base/                5 TechMart Electronics markdown docs (RAG source of truth)
+├── FAQ.md
+├── RefundPolicy.md
+├── ShippingPolicy.md
+├── Warranty.md
+└── Pricing.md
+```
 
 ## Architecture decisions
 
-_Populate as you build — non-obvious choices a reader couldn't infer from the code (3-5 bullets)._
+- **Python backend replaces the Node api-server:** The managed `artifacts/api-server` workflow now runs `bash backend/start.sh` (Python FastAPI on port 8000) instead of the original Node/Express server. The artifact.toml was updated to route `/api` → port 8000.
+- **ChromaDB DefaultEmbeddingFunction instead of sentence-transformers:** Uses all-MiniLM-L6-v2 via onnxruntime (lighter, no torch dependency, avoids uv resolution conflicts on NixOS).
+- **One ChromaDB collection for all agents:** All knowledge base chunks share one collection. The router retrieves from the pool and passes context to all matched agents — agents decide relevance from their system prompts.
+- **Multi-intent routing:** If a query spans multiple intents (e.g. billing + complaint), both agents run and their responses are combined with labeled sections.
+- **JWT in localStorage:** Simple 30-day tokens. Keys: `tm_token` (JWT), `tm_user` (JSON user object).
+- **SQLite (not PostgreSQL):** User explicitly requested SQLite for simplicity, with plans to migrate later.
 
-## Product
+## Tuning agents
 
-_Describe the high-level user-facing capabilities of this app once they exist._
+Each agent's behaviour is controlled entirely by its system prompt in `backend/llm/prompts.py`. The 6 prompts are clearly separated constants:
+- `INTENT_DETECTION_PROMPT`
+- `BILLING_AGENT_PROMPT`
+- `TECHNICAL_AGENT_PROMPT`
+- `PRODUCT_AGENT_PROMPT`
+- `COMPLAINT_AGENT_PROMPT`
+- `FAQ_AGENT_PROMPT`
 
 ## User preferences
 
-_Populate as you build — explicit user instructions worth remembering across sessions._
+- Python FastAPI backend (not Node)
+- SQLite for now (migrate to MongoDB/Postgres later)
+- JWT auth (email/password, not Replit Auth or Clerk)
+- Keep agent prompts clearly separated for individual tuning
+- Log which agent(s) handled each query in responses
 
 ## Gotchas
 
-_Populate as you build — sharp edges, "always run X before Y" rules._
+- The `artifacts/api-server` workflow now runs the Python backend (not Node). The Node api-server source in `artifacts/api-server/src/` is unused.
+- Python packages are installed via Replit's package manager (`uv`). Do NOT use `pip install` manually — packages go into `.pythonlibs/`.
+- After updating `knowledge_base/` docs, run `cd backend && python -m rag.ingest --force` to re-embed.
+- `sentence-transformers` cannot be installed via uv on NixOS (torch conflict) — use ChromaDB's DefaultEmbeddingFunction instead.
+- The backend reads `SESSION_SECRET` from env for JWT signing. In dev it falls back to a hardcoded dev secret. Set a real secret in Replit Secrets for production.
 
 ## Pointers
 
-- See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details
+- See `pnpm-workspace` skill for monorepo structure
+- Agent prompts: `backend/llm/prompts.py`
+- RAG retrieval: `backend/rag/retriever.py`
+- Intent detection: `backend/agents/intent_detector.py`
+- Agent routing: `backend/agents/router.py`
